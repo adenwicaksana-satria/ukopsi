@@ -1,0 +1,8 @@
+_gas_bridge
+_legacy_apps_script
+data-csv
+ukopsi-panongan
+*.csv
+.env*
+node_modules
+.next
