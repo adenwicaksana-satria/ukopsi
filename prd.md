@@ -75,16 +75,12 @@ Semua 8 tab Google Sheets dipetakan 1-ke-1 ke tabel PostgreSQL dengan tipe data 
 
 ## ZONA BAWAH: MASTER CONTEXT & LOGIKA SISTEM TERKINI (LIVING CONTEXT)
 
-- **Status Saat Ini:** Fase Perencanaan Migrasi (Menunggu persetujuan **`OKE TERAPKAN`** pada [revisi.md](file:///c:/Users/ADVAN/OneDrive/UKOPSI%20PANONGAN/revisi.md)).
-- **Status Koneksi & Alat:**
-  - `Node.js LTS` (v26.15.1) ✅ | `Git` (v2.56.1) ✅ | `Google clasp` (v3.4.1, login `adenwicaksana@gmail.com`) ✅ | `GitHub CLI (gh)` ⏳ (akan dipasang setelah disetujui).
-  - Kode live Apps Script berhasil ditarik ke `_gas_bridge/` (7 file, 100% sinkron dengan versi lokal).
-- **Pilihan Arsitektur Terkunci:**
-  - Mode: **Full Otomatis oleh AI**
-  - Database: **Neon.tech (Singapore `aws-ap-southeast-1`)** + **Drizzle ORM**
-  - Storage Foto: **Vercel Blob** (100% lepas dari Apps Script)
-  - Data Lama: **Pindahkan via CSV** (`scripts/import-csv.ts`, folder `data-csv/` di-`.gitignore`)
-  - GitHub: **Public** (seluruh `.env*`, data CSV, & arsip lama dilindungi `.gitignore`)
-  - Target Domain Diajukan: `ukopsi.vercel.app` (dicek ketersediaannya di Fase 3/5 sesuai Aturan #5)
+- **Status Saat Ini:** ✅ **MIGRASI SELESAI & LIVE DI PRODUKSI** (100% Parity — 73/73 item Traceability Matrix terpenuhi).
+- **URL Live Produksi:** https://ukopsi.vercel.app (domain bersih tanpa sufiks acak)
+- **Repository GitHub (Public):** https://github.com/adenwicaksana-satria/ukopsi
+- **Database Cloud:** Neon.tech PostgreSQL (`ukopsi-panongan-db`, ID `lucky-water-00646887`, Region **Singapore `aws-ap-southeast-1`**) + Drizzle ORM (9 tabel + indeks B-tree, sudah `db:push` & `db:seed`).
+- **Storage Foto/File:** Vercel Blob (`ukopsi-blob`, public store, otomatis terhubung ke semua environment Vercel via `BLOB_READ_WRITE_TOKEN`) + kompresi browser otomatis (< 1.5 MB) + kompatibel dengan foto base64 lama.
+- **Migrasi Data Lama (CSV):** Script `scripts/import-csv.ts` siap dijalankan (`npm run db:import-csv`) kapan saja setelah file ekspor CSV dari 8 sheet Google Sheets diletakkan ke folder `data-csv/` (terproteksi `.gitignore`).
+- **Arsip Lama:** File Apps Script lama tersimpan aman di `_legacy_apps_script/` dan hasil tarik live `clasp` tersimpan di `_gas_bridge/` (keduanya masuk `.gitignore` dan `.vercelignore`, tidak ikut terunggah ke GitHub Public).
 - **Log Pembaruan Resmi:**
-  - *(Menunggu persetujuan `OKE TERAPKAN` untuk memulai migrasi Gelombang 1–3 ke Next.js + Neon + Vercel Blob.)*
+  - **2026-12-20:** Migrasi penuh dari Google Apps Script + Google Sheets ke Next.js 16 (App Router) + Neon.tech PostgreSQL (Singapore) + Drizzle ORM + Vercel Blob selesai dibangun, lulus TypeScript & production build tanpa error, lulus 100% Lapis 5 Parity Check Gate (8 sheet → 9 tabel, 42 fungsi backend, 13 view + Login/Registrasi, 8 modal, 2 laporan cetak tab baru termasuk Kartu Iuran Anggota Opsi A, serta seluruh 3 filter status terbaru), dipush ke GitHub Public `ukopsi`, dan tayang di `https://ukopsi.vercel.app`.
