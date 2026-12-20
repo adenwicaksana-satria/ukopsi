@@ -43,8 +43,8 @@ export default function WelcomeScreen({
           {/* 2. Bagian Sambutan */}
           <div className="welcome-intro">
             <h2 className="welcome-title">
-              SELAMAT DATANG DI{" "}
-              <span className="welcome-title-accent">UKOPSI PANONGAN</span>
+              SELAMAT DATANG
+              <span className="welcome-title-accent">UKOPSI</span>
             </h2>
             <p className="welcome-subtitle">Silakan Pilih untuk Melanjutkan:</p>
           </div>
