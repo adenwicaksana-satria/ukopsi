@@ -25,13 +25,17 @@ export default function WelcomeScreen({
     "UNIT KEGIATAN OLAHRAGA PENCAK SILAT - KABUPATEN TANGERANG";
 
   return (
-    <section id="login-screen" aria-label="Halaman Awal UKOPSI PANONGAN">
+    <section
+      id="login-screen"
+      className="welcome-screen"
+      aria-label="Halaman Awal UKOPSI PANONGAN"
+    >
       <div className="login-card welcome-card">
-        {/* 1. Header Card */}
+        {/* 2. Header Card */}
         <div className="login-header welcome-header">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            className="login-logo"
+            className="login-logo welcome-logo"
             src={logo}
             alt={`Logo ${teamName}`}
           />
@@ -40,16 +44,34 @@ export default function WelcomeScreen({
         </div>
 
         <div className="welcome-body">
-          {/* 2. Bagian Sambutan */}
+          {/* 3. Bagian Sambutan */}
           <div className="welcome-intro">
             <h2 className="welcome-title">
-              SELAMAT DATANG
-              <span className="welcome-title-accent">UKOPSI</span>
+              <span className="welcome-title-top">SELAMAT DATANG DI</span>
+              <span className="welcome-title-brand">
+                UKOPSI PANONGAN
+                <svg
+                  className="welcome-sparkle"
+                  viewBox="0 0 24 24"
+                  width="20"
+                  height="20"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="#facc15"
+                    d="M11 2l1.6 5.4L18 9l-5.4 1.6L11 16l-1.6-5.4L4 9l5.4-1.6L11 2z"
+                  />
+                  <path
+                    fill="#fde047"
+                    d="M18.5 13l.9 2.6L22 16.5l-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6z"
+                  />
+                </svg>
+              </span>
             </h2>
             <p className="welcome-subtitle">Silakan Pilih untuk Melanjutkan:</p>
           </div>
 
-          {/* 3. Opsi 1 — Sudah Punya Akun */}
+          {/* 4. Kotak Opsi 1 — Sudah Punya Akun */}
           <div className="welcome-option-box">
             <div className="welcome-option-eyebrow">SUDAH PUNYA AKUN?</div>
             <p className="welcome-option-desc">
@@ -61,20 +83,20 @@ export default function WelcomeScreen({
               className="btn welcome-btn-navy"
               onClick={onGoLogin}
             >
-              <i className="ri-login-circle-line" />
+              <i className="ri-login-box-line" />
               <span>Masuk ke Halaman Login</span>
             </button>
             <div className="welcome-btn-caption">
-              Masuk untuk mengelola absensi, anggota, &amp; pembayaran
+              Akses absensi, data anggota, &amp; status pembayaran
             </div>
           </div>
 
-          {/* 4. Pemisah */}
+          {/* 5. Pemisah */}
           <div className="welcome-divider" role="separator">
             <span>ATAU</span>
           </div>
 
-          {/* 5. Opsi 2 — Belum Punya Akun */}
+          {/* 6. Kotak Opsi 2 — Belum Punya Akun */}
           <div className="welcome-option-box">
             <div className="welcome-option-eyebrow">BELUM PUNYA AKUN?</div>
             <p className="welcome-option-desc">
@@ -83,12 +105,11 @@ export default function WelcomeScreen({
 
             <div className="welcome-info-box">
               <span className="welcome-info-ico" aria-hidden="true">
-                <i className="ri-question-fill" />
+                <i className="ri-lightbulb-fill" />
               </span>
               <span>
-                Belum yakin atau ada yang ingin ditanyakan? Silakan hubungi
-                admin via WhatsApp sebelum mendaftar, atau langsung buat akun
-                baru di bawah.
+                Ada pertanyaan? Hubungi admin via WhatsApp atau langsung daftar
+                di bawah.
               </span>
             </div>
 
@@ -100,11 +121,11 @@ export default function WelcomeScreen({
                 className="btn welcome-btn-navy welcome-btn-multiline"
                 onClick={onGoRegister}
               >
-                <i className="ri-user-add-fill welcome-btn-ico" />
+                <i className="ri-file-edit-fill welcome-btn-ico" />
                 <span className="welcome-btn-text">
                   <span className="welcome-btn-main">Registrasi Akun Baru</span>
                   <span className="welcome-btn-sub">
-                    Buat akun anggota/pelatih baru untuk mendaftar
+                    Buat akun anggota baru untuk mendaftar
                   </span>
                 </span>
               </button>
@@ -119,8 +140,11 @@ export default function WelcomeScreen({
               >
                 <i className="ri-whatsapp-fill welcome-btn-ico" />
                 <span className="welcome-btn-text">
-                  <span className="welcome-btn-main">
-                    Tanya Admin via WhatsApp
+                  <span className="welcome-btn-main-row">
+                    <span className="welcome-btn-main">
+                      Tanya Admin via WhatsApp
+                    </span>
+                    <span className="welcome-wa-badge">Langsung ke WA</span>
                   </span>
                   <span className="welcome-btn-sub">
                     CP: Coach ADEN (0852-1643-9758) &bull; Klik untuk Chat WA
@@ -130,7 +154,7 @@ export default function WelcomeScreen({
             </div>
           </div>
 
-          {/* 6. Footer Card */}
+          {/* 7. Footer Card */}
           <div className="welcome-footer">
             Unit Kegiatan Olahraga Pencak Silat - IPSI Kabupaten Tangerang
           </div>

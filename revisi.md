@@ -2,4 +2,4 @@
 
 > **Status:** `BERSIH / TIDAK ADA REVISI TERTUNDA`
 >
-> Revisi terakhir (**Hapus Garis Kuning & Ubah Judul Sambutan Welcome ke `SELAMAT DATANG` / `UKOPSI`**) telah diterapkan dan disinkronkan permanen ke `prd.md`.
+> Revisi terakhir (**Welcome Page Ringkas & Proporsional 1 Layar HP Sesuai Mockup**) telah diterapkan dan disinkronkan permanen ke `prd.md`.
