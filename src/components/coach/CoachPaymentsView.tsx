@@ -13,6 +13,12 @@ import {
   matchMemberRecord,
   sortSlotRecordsChrono,
 } from "@/lib/date";
+import {
+  buildPaymentKey,
+  findPaymentsByKey,
+  getMingguNumber,
+  pickPreferredPayment,
+} from "@/lib/paymentSync";
 import { openPrintPaymentReportTab } from "@/lib/printReports";
 import type {
   AppSettings,
@@ -40,9 +46,14 @@ interface CoachPaymentsViewProps {
   payments: PaymentRecord[];
   transfers: TransferRecord[];
   prefill?: CoachPaymentPrefill | null;
+  isSaving?: boolean;
   onSwitchTab: (tab: "input" | "history" | "check" | "tf") => void;
   onSyncNow: () => Promise<void>;
-  onPreviewSavePayment: (rec: PaymentRecord) => void;
+  onPreviewSavePayment: (
+    rec: PaymentRecord,
+    existingMatch: PaymentRecord | null,
+    onSuccess?: () => void
+  ) => void;
   onOpenEditPayModal: (rec: PaymentRecord) => void;
   onPreviewDeletePayment: (payId: string) => void;
   onVerifyTransfer: (tf: TransferRecord, statusText: string) => void;
@@ -81,6 +92,7 @@ export default function CoachPaymentsView({
   payments,
   transfers,
   prefill,
+  isSaving = false,
   onSwitchTab,
   onSyncNow,
   onPreviewSavePayment,
@@ -165,50 +177,28 @@ export default function CoachPaymentsView({
     (t) => t.statusVerifikasi === "Menunggu Konfirmasi"
   ).length;
 
-  const findExistingPaymentSlot = (
-    bulan: number,
-    tahun: number,
-    minggu: string,
-    pertemuan: string,
-    m: MemberRecord
-  ) => {
-    const exact = payments.find(
-      (p) =>
-        Number(p.bulan) === bulan &&
-        Number(p.tahun) === tahun &&
-        getMingguLabel(p) === getMingguLabel(minggu) &&
-        getPertemuanLabel(p) === getPertemuanLabel(pertemuan) &&
-        matchMemberRecord(p, m)
-    );
-    if (exact) return exact;
-    return (
-      payments.find(
-        (p) =>
-          !p._hasExplicitMinggu &&
-          Number(p.bulan) === bulan &&
-          Number(p.tahun) === tahun &&
-          getPertemuanLabel(p) === getPertemuanLabel(pertemuan) &&
-          matchMemberRecord(p, m)
-      ) || null
-    );
-  };
+  // Cek apakah kunci unik 4 komponen (ID_Anggota_Tahun_Bulan_Minggu, TANPA Pertemuan) sudah ada
+  const existingForSelectedWeek = useMemo(() => {
+    if (!inMemberId) return null;
+    const key = buildPaymentKey(inMemberId, inYear, inMonth, inMinggu);
+    const matches = findPaymentsByKey(payments, key);
+    return pickPreferredPayment(matches);
+  }, [payments, inMemberId, inYear, inMonth, inMinggu]);
 
   const handleSubmitInput = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
     const m = members.find((x) => x.id === inMemberId);
     if (!m) {
       onToast("Pilih anggota terlebih dahulu!");
       return;
     }
-    const mingguNumMatch = inMinggu.match(/[1-5]/);
-    const pertemuan = "Pertemuan " + (mingguNumMatch ? mingguNumMatch[0] : "1");
-    const existing = findExistingPaymentSlot(
-      inMonth,
-      inYear,
-      inMinggu,
-      pertemuan,
-      m
-    );
+    const mingguNum = getMingguNumber(inMinggu);
+    const key = buildPaymentKey(m.id, inYear, inMonth, mingguNum);
+    const existing = existingForSelectedWeek;
+    const pertemuan = existing
+      ? getPertemuanLabel(existing)
+      : "Pertemuan " + mingguNum;
     const rec: PaymentRecord = {
       id:
         existing?.id ||
@@ -216,7 +206,7 @@ export default function CoachPaymentsView({
       tanggalMulai: inDate,
       bulan: inMonth,
       tahun: inYear,
-      minggu: inMinggu,
+      minggu: `Minggu ${mingguNum}`,
       pertemuan,
       _hasExplicitMinggu: true,
       idAnggota: m.id,
@@ -229,16 +219,19 @@ export default function CoachPaymentsView({
         (inStatus === "Lunas"
           ? "Iuran Latihan Mingguan"
           : "Tagihan Latihan Mingguan"),
+      kunciPembayaran: key,
+      sumber: "manual",
       updatedAt: new Date().toISOString(),
     };
-    // Ensure Check filter covers saved month/year
-    if (chkStartYear > inYear) setChkStartYear(inYear);
-    if (chkEndYear < inYear) setChkEndYear(inYear);
-    if (chkStartMonth > inMonth) setChkStartMonth(inMonth);
-    if (chkEndMonth < inMonth) setChkEndMonth(inMonth);
 
-    onPreviewSavePayment(rec);
-    setInNote("");
+    onPreviewSavePayment(rec, existing, () => {
+      // Ensure Check filter covers saved month/year & kosongkan catatan hanya jika simpan berhasil
+      if (chkStartYear > inYear) setChkStartYear(inYear);
+      if (chkEndYear < inYear) setChkEndYear(inYear);
+      if (chkStartMonth > inMonth) setChkStartMonth(inMonth);
+      if (chkEndMonth < inMonth) setChkEndMonth(inMonth);
+      setInNote("");
+    });
   };
 
   // Panel 2: Riwayat / Edit list
@@ -423,9 +416,9 @@ export default function CoachPaymentsView({
           }}
         >
           Aturan Pembayaran UKOPSI PANONGAN:{" "}
-          <b>Rp 50.000 / Minggu (Per Pertemuan)</b>. Walaupun anak datang latihan
-          hanya 1x dalam 1 minggu, tetap dihitung pembayaran latihan penuh Rp
-          50.000.
+          <b>Rp 50.000 / Minggu (Bukan Per Pertemuan)</b>. Walaupun anak datang
+          latihan hanya 1x dalam 1 minggu, tetap dihitung pembayaran latihan
+          penuh Rp 50.000.
         </div>
       </div>
 
@@ -545,6 +538,56 @@ export default function CoachPaymentsView({
               </div>
             </div>
 
+            {/* Indikator info bila minggu terpilih sudah memiliki tagihan/pembayaran */}
+            {existingForSelectedWeek && (
+              <div
+                style={{
+                  marginTop: "10px",
+                  padding: "10px 14px",
+                  borderRadius: "10px",
+                  fontSize: "0.82rem",
+                  fontWeight: 700,
+                  lineHeight: 1.5,
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: "8px",
+                  ...(existingForSelectedWeek.status === "Lunas"
+                    ? {
+                        background: "var(--emerald-50)",
+                        border: "1.5px solid #a7f3d0",
+                        color: "#065f46",
+                      }
+                    : {
+                        background: "var(--amber-50)",
+                        border: "1.5px solid #fcd34d",
+                        color: "#78350f",
+                      }),
+                }}
+              >
+                <i
+                  className={
+                    existingForSelectedWeek.status === "Lunas"
+                      ? "ri-checkbox-circle-fill"
+                      : "ri-information-fill"
+                  }
+                  style={{ fontSize: "1rem", marginTop: "2px", flexShrink: 0 }}
+                />
+                <span>
+                  {existingForSelectedWeek.status === "Lunas"
+                    ? `Pembayaran minggu ini sudah tercatat: LUNAS — ${
+                        existingForSelectedWeek.keterangan ||
+                        "Iuran Latihan Mingguan"
+                      }. Mengirim form ini akan memperbarui data yang sudah ada.`
+                    : `Tagihan minggu ini sudah ada: BELUM LUNAS (${
+                        existingForSelectedWeek.sumber === "absensi"
+                          ? "Otomatis dari Absensi"
+                          : existingForSelectedWeek.keterangan ||
+                            "Input Sebelumnya"
+                      }). Mengirim form ini akan memperbarui data tersebut, bukan menambah data baru.`}
+                </span>
+              </div>
+            )}
+
             <div className="grid-equal" style={{ marginTop: "12px" }}>
               <div className="form-group">
                 <label className="form-label">
@@ -585,8 +628,13 @@ export default function CoachPaymentsView({
             </div>
 
             <div style={{ marginTop: "14px" }}>
-              <button type="submit" className="btn btn-primary">
-                <i className="ri-send-plane-fill" /> Kirim Data Pembayaran
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={isSaving}
+              >
+                <i className="ri-send-plane-fill" />{" "}
+                {isSaving ? "Menyimpan..." : "Kirim Data Pembayaran"}
               </button>
             </div>
           </form>

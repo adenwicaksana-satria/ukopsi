@@ -2,5 +2,4 @@
 
 > **Status:** `BERSIH / TIDAK ADA REVISI TERTUNDA`
 >
-> Migrasi penuh Google Apps Script + Google Sheets ke **Next.js + Neon.tech PostgreSQL (Singapore) + Vercel Blob + Vercel (`https://ukopsi.vercel.app`)** telah selesai 100% (73/73 item Traceability Matrix terverifikasi dan aktif di produksi).
-> Seluruh spesifikasi dan konteks terbaru telah disinkronkan ke `prd.md`.
+> Revisi terakhir (**Sinkronisasi Otomatis Input & Edit Absensi ke Pembayaran Mingguan Anti-Dobel**) telah selesai diterapkan, diverifikasi (lulus `tsc --noEmit`, `npm run build`, serta seluruh 8 skenario + 3 skenario bonus pada DB Neon terisolasi), dan disinkronkan permanen ke `prd.md`.

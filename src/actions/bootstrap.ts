@@ -140,6 +140,8 @@ export async function readPaymentsList(): Promise<PaymentRecord[]> {
     nominal: Number(r.nominal || 50000),
     status: r.statusPembayaran || "Belum Lunas",
     keterangan: r.keterangan || "",
+    kunciPembayaran: r.kunciPembayaran || "",
+    sumber: r.sumber || "",
     updatedAt: r.updatedAt || "",
   }));
 }

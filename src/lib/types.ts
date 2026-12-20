@@ -63,7 +63,77 @@ export interface PaymentRecord {
   nominal: number;
   status: string;
   keterangan: string;
+  kunciPembayaran?: string;
+  sumber?: string;
   updatedAt?: string;
+}
+
+export interface AttendancePaymentSyncCreateItem {
+  id: string;
+  kunciPembayaran: string;
+  tanggalMulai: string;
+  bulan: number;
+  tahun: number;
+  minggu: string;
+  pertemuan: string;
+  idAnggota: string;
+  nama: string;
+  kelas: string;
+  nominal: number;
+  status: "Belum Lunas";
+  keterangan: string;
+  sumber: "absensi";
+}
+
+export interface AttendancePaymentSyncSkipItem {
+  kunciPembayaran: string;
+  idAnggota: string;
+  nama: string;
+  kelas: string;
+  bulan: number;
+  tahun: number;
+  minggu: string;
+  existingStatus: string;
+  existingSumber: string;
+}
+
+export interface AttendancePaymentSyncDeleteItem {
+  id: string;
+  kunciPembayaran: string;
+  idAnggota: string;
+  nama: string;
+  kelas: string;
+  bulan: number;
+  tahun: number;
+  minggu: string;
+}
+
+export interface AttendancePaymentSyncWarnItem {
+  id: string;
+  kunciPembayaran: string;
+  idAnggota: string;
+  nama: string;
+  kelas: string;
+  bulan: number;
+  tahun: number;
+  minggu: string;
+  existingStatus: string;
+  existingSumber: string;
+  reason: string;
+}
+
+export interface AttendancePaymentSyncSummary {
+  toCreate: AttendancePaymentSyncCreateItem[];
+  toSkip: AttendancePaymentSyncSkipItem[];
+  toDelete: AttendancePaymentSyncDeleteItem[];
+  toWarn: AttendancePaymentSyncWarnItem[];
+}
+
+export interface AttendanceWeekScope {
+  idAnggota: string;
+  tahun: number;
+  bulan: number;
+  minggu: string | number;
 }
 
 export interface TransferRecord {

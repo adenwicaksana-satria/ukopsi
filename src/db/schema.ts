@@ -85,12 +85,15 @@ export const pembayaran = pgTable(
     nominal: integer("nominal").notNull().default(50000),
     statusPembayaran: text("status_pembayaran").notNull().default("Belum Lunas"),
     keterangan: text("keterangan").notNull().default(""),
+    kunciPembayaran: text("kunci_pembayaran").notNull().default(""),
+    sumber: text("sumber").notNull().default(""),
     updatedAt: text("updated_at").notNull().default(""),
   },
   (t) => [
     index("pembayaran_tahun_bulan_idx").on(t.tahun, t.bulan),
     index("pembayaran_anggota_idx").on(t.idAnggota),
     index("pembayaran_status_idx").on(t.statusPembayaran),
+    index("pembayaran_kunci_idx").on(t.kunciPembayaran),
   ]
 );
 

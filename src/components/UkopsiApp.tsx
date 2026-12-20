@@ -61,9 +61,16 @@ import {
   getPertemuanLabel,
   matchMemberRecord,
 } from "@/lib/date";
+import {
+  buildPaymentKey,
+  computeAttendancePaymentSyncPlan,
+  findPaymentsByKey,
+  pickPreferredPayment,
+} from "@/lib/paymentSync";
 import type {
   AdminRecord,
   AppSettings,
+  AttendancePaymentSyncSummary,
   AttendanceRecord,
   BootstrapPayload,
   DataReportRecord,
@@ -153,6 +160,7 @@ export default function UkopsiApp({
   // Sync indicator & scroll-to-top
   const [syncText, setSyncText] = useState("Terhubung Database Cloud");
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isSyncSaving, setIsSyncSaving] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
 
   // Prefills & presets
@@ -451,6 +459,106 @@ export default function UkopsiApp({
     });
   };
 
+  // Helper ringkasan dampak sinkronisasi absensi -> pembayaran pada pop-up konfirmasi
+  const buildSyncConfirmRows = (
+    plan: AttendancePaymentSyncSummary
+  ): Array<[string, React.ReactNode]> => {
+    const formatNames = (names: string[]) =>
+      names.length <= 4
+        ? names.join(", ")
+        : `${names.slice(0, 3).join(", ")} + ${names.length - 3} lainnya`;
+
+    const rows: Array<[string, React.ReactNode]> = [
+      [
+        "Tagihan Baru Dibuat",
+        plan.toCreate.length > 0 ? (
+          <div key="sync-c" style={{ fontSize: "0.82rem" }}>
+            <span className="badge badge-danger">
+              {plan.toCreate.length} Tagihan (Rp 50.000 - Belum Lunas)
+            </span>
+            <div style={{ color: "var(--slate-600)", marginTop: "3px" }}>
+              {formatNames(plan.toCreate.map((x) => `${x.nama} (${x.minggu})`))}
+            </div>
+          </div>
+        ) : (
+          <span key="sync-c" style={{ color: "var(--slate-500)" }}>
+            0 Tagihan baru
+          </span>
+        ),
+      ],
+      [
+        "Dilewati (Sudah Ada / Lunas)",
+        plan.toSkip.length > 0 ? (
+          <div key="sync-s" style={{ fontSize: "0.82rem" }}>
+            <span className="badge badge-info">
+              {plan.toSkip.length} Anggota dilewati (anti-dobel)
+            </span>
+            <div style={{ color: "var(--slate-600)", marginTop: "3px" }}>
+              {formatNames(
+                plan.toSkip.map((x) => `${x.nama} (${x.existingStatus})`)
+              )}
+            </div>
+          </div>
+        ) : (
+          <span key="sync-s" style={{ color: "var(--slate-500)" }}>
+            0 Anggota dilewati
+          </span>
+        ),
+      ],
+      [
+        "Tagihan Otomatis Dihapus",
+        plan.toDelete.length > 0 ? (
+          <div key="sync-d" style={{ fontSize: "0.82rem" }}>
+            <span className="badge badge-warning">
+              {plan.toDelete.length} Tagihan (Full Izin)
+            </span>
+            <div style={{ color: "var(--slate-600)", marginTop: "3px" }}>
+              {formatNames(plan.toDelete.map((x) => `${x.nama} (${x.minggu})`))}
+            </div>
+          </div>
+        ) : (
+          <span key="sync-d" style={{ color: "var(--slate-500)" }}>
+            0 Tagihan dihapus
+          </span>
+        ),
+      ],
+    ];
+
+    if (plan.toWarn.length > 0) {
+      rows.push([
+        "Peringatan Pembayaran",
+        <div
+          key="sync-w"
+          style={{
+            background: "var(--amber-50)",
+            border: "1.5px solid #fcd34d",
+            borderRadius: "8px",
+            padding: "8px 10px",
+            color: "#78350f",
+            fontSize: "0.8rem",
+            fontWeight: 700,
+            lineHeight: 1.45,
+          }}
+        >
+          {plan.toWarn.map((w) => (
+            <div key={w.id} style={{ marginBottom: "4px" }}>
+              <i className="ri-error-warning-fill" /> <b>{w.nama}</b> ({w.minggu}
+              ): absensi jadi full Izin, namun pembayaran tercatat{" "}
+              <b>
+                {w.existingStatus === "Lunas"
+                  ? "LUNAS"
+                  : "Input Manual / Data Lama"}
+              </b>{" "}
+              sehingga <b>tidak dihapus otomatis</b>. Mohon cek menu{" "}
+              <b>Riwayat / Edit</b>.
+            </div>
+          ))}
+        </div>,
+      ]);
+    }
+    return rows;
+  };
+
   // Coach Attendance CRUD handlers
   const handlePreviewSaveAttBatch = (
     records: AttendanceRecord[],
@@ -464,10 +572,16 @@ export default function UkopsiApp({
       izinCount: number;
     }
   ) => {
+    if (isSyncSaving) return;
+    const syncPlan = computeAttendancePaymentSyncPlan(
+      attendance,
+      payments,
+      records
+    );
     setConfirmModal({
       title: "Konfirmasi Simpan Absensi Latihan",
       subtitle:
-        "Periksa ringkasan absensi berikut di tengah layar sebelum disimpan:",
+        "Periksa ringkasan absensi dan dampaknya ke tagihan pembayaran mingguan sebelum disimpan:",
       rows: [
         ["Tanggal Latihan", meta.tanggal],
         ["Bulan & Tahun", `${MONTH_NAMES[meta.bulan - 1]} ${meta.tahun}`],
@@ -481,17 +595,33 @@ export default function UkopsiApp({
             <span className="badge badge-warning">{meta.izinCount} Izin</span>
           </span>,
         ],
+        ...buildSyncConfirmRows(syncPlan),
       ],
       onConfirm: async () => {
-        const res = await saveAttendanceBatch(records);
-        if (!res.ok) {
-          showToast(res.error || "Gagal menyimpan absensi.");
-          throw new Error(res.error);
+        setIsSyncSaving(true);
+        try {
+          const res = await saveAttendanceBatch(records);
+          if (!res.ok) {
+            showToast(res.error || "Gagal menyimpan absensi.");
+            throw new Error(res.error);
+          }
+          if (res.attendance) setAttendance(res.attendance);
+          if (res.payments) setPayments(res.payments);
+          const warnCnt = res.syncSummary?.toWarn?.length || 0;
+          const createCnt = res.syncSummary?.toCreate?.length || 0;
+          const delCnt = res.syncSummary?.toDelete?.length || 0;
+          if (warnCnt > 0) {
+            showToast(
+              `Absensi tersimpan! Ada ${warnCnt} pembayaran Lunas/manual (full Izin) — mohon cek menu Riwayat / Edit.`
+            );
+          } else {
+            showToast(
+              `Absensi ${meta.minggu} — ${meta.pertemuan} tersimpan! (+${createCnt} tagihan baru, -${delCnt} dihapus otomatis)`
+            );
+          }
+        } finally {
+          setIsSyncSaving(false);
         }
-        if (res.attendance) setAttendance(res.attendance);
-        showToast(
-          `Absensi ${meta.minggu} — ${meta.pertemuan} berhasil disimpan!`
-        );
       },
     });
   };
@@ -506,12 +636,38 @@ export default function UkopsiApp({
     status: string;
     keterangan: string;
   }) => {
+    if (isSyncSaving) return;
     const rec = attendance.find((x) => x.id === updated.id);
     if (!rec) return;
+    const nextRec: AttendanceRecord = {
+      ...rec,
+      tanggal: updated.tanggal,
+      bulan: updated.bulan,
+      tahun: updated.tahun,
+      minggu: updated.minggu,
+      pertemuan: updated.pertemuan,
+      _hasExplicitMinggu: true,
+      status: updated.status,
+      keterangan: updated.keterangan,
+      updatedAt: new Date().toISOString(),
+    };
+    const syncPlan = computeAttendancePaymentSyncPlan(
+      attendance,
+      payments,
+      [nextRec],
+      [
+        {
+          idAnggota: rec.idAnggota,
+          tahun: rec.tahun,
+          bulan: rec.bulan,
+          minggu: getMingguLabel(rec),
+        },
+      ]
+    );
     setConfirmModal({
       title: "Konfirmasi Edit Data Absensi",
       subtitle:
-        "Periksa perubahan data absensi berikut sebelum klik SIMPAN / OK:",
+        "Periksa perubahan data absensi dan dampaknya ke tagihan pembayaran mingguan sebelum klik SIMPAN / OK:",
       rows: [
         ["Nama Anggota", `${rec.nama} (${rec.kelas})`],
         ["Tanggal", `${rec.tanggal} → ${updated.tanggal}`],
@@ -533,28 +689,32 @@ export default function UkopsiApp({
           </span>,
         ],
         ["Keterangan", updated.keterangan || "-"],
+        ...buildSyncConfirmRows(syncPlan),
       ],
       onConfirm: async () => {
-        const nextRec: AttendanceRecord = {
-          ...rec,
-          tanggal: updated.tanggal,
-          bulan: updated.bulan,
-          tahun: updated.tahun,
-          minggu: updated.minggu,
-          pertemuan: updated.pertemuan,
-          _hasExplicitMinggu: true,
-          status: updated.status,
-          keterangan: updated.keterangan,
-          updatedAt: new Date().toISOString(),
-        };
-        const res = await saveAttendanceBatch([nextRec]);
-        if (!res.ok) {
-          showToast(res.error || "Gagal memperbarui absensi.");
-          throw new Error(res.error);
+        setIsSyncSaving(true);
+        try {
+          const res = await saveAttendanceBatch([nextRec]);
+          if (!res.ok) {
+            showToast(res.error || "Gagal memperbarui absensi.");
+            throw new Error(res.error);
+          }
+          if (res.attendance) setAttendance(res.attendance);
+          if (res.payments) setPayments(res.payments);
+          setEditingAtt(null);
+          const warnCnt = res.syncSummary?.toWarn?.length || 0;
+          if (warnCnt > 0) {
+            showToast(
+              `Absensi ${rec.nama} diperbarui! Pembayaran Lunas/manual tidak dihapus otomatis — cek menu Riwayat / Edit.`
+            );
+          } else {
+            showToast(
+              `Data absensi ${rec.nama} berhasil diperbarui & disinkronkan ke pembayaran!`
+            );
+          }
+        } finally {
+          setIsSyncSaving(false);
         }
-        if (res.attendance) setAttendance(res.attendance);
-        setEditingAtt(null);
-        showToast(`Data absensi ${rec.nama} berhasil diperbarui!`);
       },
     });
   };
@@ -588,14 +748,75 @@ export default function UkopsiApp({
   };
 
   // Coach Payment CRUD handlers
-  const handlePreviewSavePayment = (rec: PaymentRecord) => {
+  const handlePreviewSavePayment = (
+    rec: PaymentRecord,
+    existingMatch?: PaymentRecord | null,
+    onSuccess?: () => void
+  ) => {
+    if (isSyncSaving) return;
+    const key = buildPaymentKey(
+      rec.idAnggota,
+      rec.tahun,
+      rec.bulan,
+      rec.minggu || rec.pertemuan
+    );
+    const existing =
+      existingMatch !== undefined
+        ? existingMatch
+        : pickPreferredPayment(findPaymentsByKey(payments, key));
+    const isExistingLunas =
+      existing && String(existing.status || "").trim().toLowerCase() === "lunas";
+
+    const extraRows: Array<[string, React.ReactNode]> = [];
+    if (isExistingLunas && existing) {
+      extraRows.push([
+        "Peringatan Status Lama",
+        <div
+          key="warn-lunas"
+          style={{
+            background: "var(--emerald-50)",
+            border: "1.5px solid #a7f3d0",
+            borderRadius: "8px",
+            padding: "8px 10px",
+            color: "#065f46",
+            fontSize: "0.8rem",
+            fontWeight: 700,
+          }}
+        >
+          Data pembayaran minggu ini sudah tercatat <b>LUNAS</b> (
+          {existing.keterangan || "Iuran Latihan Mingguan"}). Melanjutkan akan{" "}
+          <b>memperbarui 1 data yang sama</b>, bukan menambah baris baru.
+        </div>,
+      ]);
+    } else if (existing) {
+      extraRows.push([
+        "Status Sebelumnya",
+        <span key="prev-st" style={{ fontSize: "0.82rem", color: "#78350f", fontWeight: 700 }}>
+          {existing.status} (
+          {existing.sumber === "absensi"
+            ? "Otomatis dari Absensi"
+            : existing.keterangan || "Input Sebelumnya"}
+          ) &rarr; diperbarui (tetap 1 baris)
+        </span>,
+      ]);
+    }
+
     setConfirmModal({
-      title: "Konfirmasi Kirim Data Pembayaran",
-      subtitle: `Periksa kembali data pembayaran untuk ${rec.nama}. Setelah klik Ya, Kirim & Simpan, data langsung tersimpan di halaman Pelatih & Anggota:`,
+      title: isExistingLunas
+        ? "Konfirmasi Perbarui Pembayaran (Sudah LUNAS)"
+        : existing
+        ? "Konfirmasi Perbarui Data Pembayaran"
+        : "Konfirmasi Kirim Data Pembayaran",
+      subtitle: isExistingLunas
+        ? "Data pembayaran minggu ini sudah LUNAS, yakin ingin memperbarui? Data lama akan diperbarui (bukan menambah baris baru)."
+        : existing
+        ? `Tagihan ${rec.minggu} untuk ${rec.nama} sudah ada di database. Setelah klik Ya, Kirim & Simpan, data tersebut akan diperbarui (tidak dobel):`
+        : `Periksa kembali data pembayaran untuk ${rec.nama}. Setelah klik Ya, Kirim & Simpan, data langsung tersimpan di halaman Pelatih & Anggota:`,
       okLabel: "Ya, Kirim & Simpan",
       loadingText: "Mengirim...",
       successText: "Berhasil Dikirim",
       rows: [
+        ...extraRows,
         ["Tujuan Nama Anggota", `${rec.nama} (${rec.kelas})`],
         ["Tanggal Mulai Latihan", rec.tanggalMulai],
         ["Bulan & Tahun", `${MONTH_NAMES[rec.bulan - 1]} ${rec.tahun}`],
@@ -620,15 +841,29 @@ export default function UkopsiApp({
         ["Keterangan", rec.keterangan],
       ],
       onConfirm: async () => {
-        const res = await savePaymentBatch([rec]);
-        if (!res.ok) {
-          showToast(res.error || "Gagal menyimpan pembayaran.");
-          throw new Error(res.error);
+        setIsSyncSaving(true);
+        try {
+          const res = await savePaymentBatch([
+            {
+              ...rec,
+              kunciPembayaran: key,
+              sumber: "manual",
+            },
+          ]);
+          if (!res.ok) {
+            showToast(res.error || "Gagal menyimpan pembayaran.");
+            throw new Error(res.error);
+          }
+          if (res.payments) setPayments(res.payments);
+          onSuccess?.();
+          showToast(
+            existing
+              ? `Data pembayaran ${rec.nama} (${rec.minggu}) berhasil diperbarui (tetap 1 baris)!`
+              : `Data pembayaran ${rec.nama} (${rec.minggu}) berhasil disimpan!`
+          );
+        } finally {
+          setIsSyncSaving(false);
         }
-        if (res.payments) setPayments(res.payments);
-        showToast(
-          `Data pembayaran ${rec.nama} (${rec.minggu}) berhasil disimpan!`
-        );
       },
     });
   };
@@ -642,13 +877,38 @@ export default function UkopsiApp({
     pertemuan: string;
     status: string;
   }) => {
+    if (isSyncSaving) return;
     const rec = payments.find((x) => x.id === updated.id);
     if (!rec) return;
+    const nextKey = buildPaymentKey(
+      rec.idAnggota,
+      updated.tahun,
+      updated.bulan,
+      updated.minggu
+    );
+    const otherSameWeek = findPaymentsByKey(payments, nextKey).filter(
+      (p) => p.id !== rec.id
+    );
     setConfirmModal({
       title: "Konfirmasi Edit Data Pembayaran",
       subtitle:
         "Periksa apakah perubahan data pembayaran di bawah ini sudah benar sebelum klik SIMPAN / OK:",
       rows: [
+        ...(otherSameWeek.length > 0
+          ? [
+              [
+                "Peringatan Minggu Sama",
+                <span
+                  key="dup-w"
+                  style={{ fontSize: "0.8rem", color: "#78350f", fontWeight: 700 }}
+                >
+                  Ditemukan {otherSameWeek.length} data lain pada {updated.minggu}{" "}
+                  ({MONTH_NAMES[updated.bulan - 1]} {updated.tahun}). Edit ini hanya
+                  memperbarui baris terpilih tanpa menghapus data lain secara otomatis.
+                </span>,
+              ] as [string, React.ReactNode],
+            ]
+          : []),
         ["Nama Anggota", `${rec.nama} (${rec.kelas})`],
         ["Tanggal Mulai", `${rec.tanggalMulai || "-"} → ${updated.tanggalMulai}`],
         [
@@ -671,26 +931,33 @@ export default function UkopsiApp({
         ],
       ],
       onConfirm: async () => {
-        const nextRec: PaymentRecord = {
-          ...rec,
-          tanggalMulai: updated.tanggalMulai,
-          bulan: updated.bulan,
-          tahun: updated.tahun,
-          minggu: updated.minggu,
-          pertemuan: updated.pertemuan,
-          _hasExplicitMinggu: true,
-          status: updated.status,
-          keterangan: rec.keterangan,
-          updatedAt: new Date().toISOString(),
-        };
-        const res = await savePaymentBatch([nextRec]);
-        if (!res.ok) {
-          showToast(res.error || "Gagal memperbarui pembayaran.");
-          throw new Error(res.error);
+        setIsSyncSaving(true);
+        try {
+          const nextRec: PaymentRecord = {
+            ...rec,
+            tanggalMulai: updated.tanggalMulai,
+            bulan: updated.bulan,
+            tahun: updated.tahun,
+            minggu: updated.minggu,
+            pertemuan: updated.pertemuan,
+            _hasExplicitMinggu: true,
+            status: updated.status,
+            keterangan: rec.keterangan,
+            kunciPembayaran: nextKey,
+            sumber: "manual",
+            updatedAt: new Date().toISOString(),
+          };
+          const res = await savePaymentBatch([nextRec]);
+          if (!res.ok) {
+            showToast(res.error || "Gagal memperbarui pembayaran.");
+            throw new Error(res.error);
+          }
+          if (res.payments) setPayments(res.payments);
+          setEditingPay(null);
+          showToast(`Data pembayaran ${rec.nama} berhasil diperbarui!`);
+        } finally {
+          setIsSyncSaving(false);
         }
-        if (res.payments) setPayments(res.payments);
-        setEditingPay(null);
-        showToast(`Data pembayaran ${rec.nama} berhasil diperbarui!`);
       },
     });
   };
@@ -1598,6 +1865,7 @@ export default function UkopsiApp({
                       members={members}
                       attendance={attendance}
                       prefill={attPrefill}
+                      isSaving={isSyncSaving}
                       onSyncNow={() => syncFromServer(false)}
                       onPreviewSaveBatch={handlePreviewSaveAttBatch}
                       onOpenEditModal={(rec) => setEditingAtt(rec)}
@@ -1621,6 +1889,7 @@ export default function UkopsiApp({
                       payments={payments}
                       transfers={transfers}
                       prefill={payPrefill}
+                      isSaving={isSyncSaving}
                       onSwitchTab={setActivePaymentTab}
                       onSyncNow={() => syncFromServer(false)}
                       onPreviewSavePayment={handlePreviewSavePayment}

@@ -25,6 +25,7 @@ interface CoachAttendanceViewProps {
   members: MemberRecord[];
   attendance: AttendanceRecord[];
   prefill?: CoachAttendancePrefill | null;
+  isSaving?: boolean;
   onSyncNow: () => Promise<void>;
   onPreviewSaveBatch: (
     records: AttendanceRecord[],
@@ -47,6 +48,7 @@ export default function CoachAttendanceView({
   members,
   attendance,
   prefill,
+  isSaving = false,
   onSyncNow,
   onPreviewSaveBatch,
   onOpenEditModal,
@@ -178,6 +180,7 @@ export default function CoachAttendanceView({
   };
 
   const handleSaveBatch = () => {
+    if (isSaving) return;
     const records: AttendanceRecord[] = activeMembers.map((m) => {
       const existing = findExistingSlot(m);
       const vals = getRowValues(m);
@@ -492,10 +495,11 @@ export default function CoachAttendanceView({
             <button
               type="button"
               className="btn btn-primary"
-              disabled={activeMembers.length === 0}
+              disabled={activeMembers.length === 0 || isSaving}
               onClick={handleSaveBatch}
             >
-              <i className="ri-save-3-fill" /> Simpan Absensi Pertemuan Ini
+              <i className="ri-save-3-fill" />{" "}
+              {isSaving ? "Menyimpan..." : "Simpan Absensi Pertemuan Ini"}
             </button>
           </div>
         </div>

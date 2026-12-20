@@ -5,7 +5,13 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { pembayaran } from "@/db/schema";
 import { getSessionCookie } from "@/lib/auth";
-import { formatSlotPertemuanStr, isSamePertemuanSlot } from "@/lib/date";
+import { getPertemuanLabel } from "@/lib/date";
+import {
+  buildPaymentKey,
+  findPaymentsByKey,
+  getMingguNumber,
+  pickPreferredPayment,
+} from "@/lib/paymentSync";
 import { bumpDataRevision, readPaymentsList } from "./bootstrap";
 import type { PaymentRecord } from "@/lib/types";
 
@@ -26,7 +32,9 @@ export async function savePaymentBatch(records: PaymentRecord[]) {
     ).trim();
     const bulan = Number(rec.bulan || 1);
     const tahun = Number(rec.tahun || new Date().getFullYear());
-    const pertFormatted = formatSlotPertemuanStr(rec.pertemuan, rec.minggu);
+    const mingguNum = getMingguNumber(rec.minggu || rec.pertemuan);
+    const pertLabel = getPertemuanLabel(rec.pertemuan || `Pertemuan ${mingguNum}`);
+    const pertFormatted = `Minggu ${mingguNum} | ${pertLabel}`;
     const idAnggota = String(rec.idAnggota || "").trim();
     const nama = String(rec.nama || "").trim();
     const kelas = String(rec.kelas || "").trim();
@@ -34,6 +42,9 @@ export async function savePaymentBatch(records: PaymentRecord[]) {
     const statusPembayaran = String(rec.status || "Lunas").trim();
     const tanggalMulai = String(rec.tanggalMulai || "").trim();
     const updatedAt = rec.updatedAt || nowStr;
+
+    // Kunci unik 4 komponen (TANPA nomor Pertemuan): ID_Anggota_Tahun_Bulan_Minggu
+    const kunciPembayaran = buildPaymentKey(idAnggota, tahun, bulan, mingguNum);
 
     const existingById = await db
       .select()
@@ -45,15 +56,12 @@ export async function savePaymentBatch(records: PaymentRecord[]) {
       .from(pembayaran)
       .where(and(eq(pembayaran.bulan, bulan), eq(pembayaran.tahun, tahun)));
 
-    const conflictRows = samePeriodRows.filter(
-      (r) =>
-        isSamePertemuanSlot(r.pertemuan, pertFormatted) &&
-        ((idAnggota && r.idAnggota.trim() === idAnggota) ||
-          (nama && r.nama.toLowerCase().trim() === nama.toLowerCase()))
-    );
+    const keyMatches = findPaymentsByKey(samePeriodRows, kunciPembayaran);
+    const preferredMatch = pickPreferredPayment(keyMatches);
 
     if (existingById.length > 0) {
-      // Pertahankan keterangan lama bila tidak diubah (modal Edit Pembayaran tanpa input keterangan)
+      // Update langsung baris target (mis. dari modal Edit Riwayat Pembayaran).
+      // Pertahankan keterangan lama bila tidak diubah; tandai sumber = "manual" agar terlindungi dari hapus otomatis absensi.
       const keterangan =
         rec.keterangan !== undefined
           ? String(rec.keterangan)
@@ -72,25 +80,42 @@ export async function savePaymentBatch(records: PaymentRecord[]) {
           nominal,
           statusPembayaran,
           keterangan,
+          kunciPembayaran,
+          sumber: "manual",
           updatedAt,
         })
         .where(eq(pembayaran.id, id));
-
-      for (const c of conflictRows) {
-        if (c.id !== id) {
-          await db.delete(pembayaran).where(eq(pembayaran.id, c.id));
-        }
-      }
-    } else if (conflictRows.length > 0) {
-      const keepId = conflictRows[0].id;
+    } else if (preferredMatch) {
+      // Upsert berdasarkan kunciPembayaran (minggu yang sama -> perbarui 1 baris yang sama, JANGAN tambah baris ke-2).
+      // Tidak menghapus baris lama lain jika terdapat duplikat historis pra-revisi.
       const keterangan =
         rec.keterangan !== undefined
           ? String(rec.keterangan)
-          : conflictRows[0].keterangan;
+          : preferredMatch.keterangan;
 
       await db
         .update(pembayaran)
         .set({
+          tanggalMulai,
+          bulan,
+          tahun,
+          pertemuan: preferredMatch.pertemuan || pertFormatted,
+          idAnggota,
+          nama,
+          kelas,
+          nominal,
+          statusPembayaran,
+          keterangan,
+          kunciPembayaran,
+          sumber: "manual",
+          updatedAt,
+        })
+        .where(eq(pembayaran.id, preferredMatch.id));
+    } else {
+      await db
+        .insert(pembayaran)
+        .values({
+          id,
           tanggalMulai,
           bulan,
           tahun,
@@ -100,29 +125,12 @@ export async function savePaymentBatch(records: PaymentRecord[]) {
           kelas,
           nominal,
           statusPembayaran,
-          keterangan,
+          keterangan: String(rec.keterangan || ""),
+          kunciPembayaran,
+          sumber: "manual",
           updatedAt,
         })
-        .where(eq(pembayaran.id, keepId));
-
-      for (let i = 1; i < conflictRows.length; i++) {
-        await db.delete(pembayaran).where(eq(pembayaran.id, conflictRows[i].id));
-      }
-    } else {
-      await db.insert(pembayaran).values({
-        id,
-        tanggalMulai,
-        bulan,
-        tahun,
-        pertemuan: pertFormatted,
-        idAnggota,
-        nama,
-        kelas,
-        nominal,
-        statusPembayaran,
-        keterangan: String(rec.keterangan || ""),
-        updatedAt,
-      });
+        .onConflictDoNothing({ target: pembayaran.id });
     }
   }
 
