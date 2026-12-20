@@ -5,6 +5,7 @@ import path from "path";
 dotenv.config({ path: ".env.local" });
 dotenv.config();
 import { db } from "../src/db";
+import { uploadDataUrlIfNeeded } from "../src/lib/blob";
 import {
   pengaturan,
   akunAdmin,
@@ -87,6 +88,26 @@ function parseIntSafe(val: string | undefined, fallback: number): number {
   return Number.isFinite(n) && cleaned !== "" ? n : fallback;
 }
 
+function normalizeIdPhone(val: string | undefined): string {
+  const s = String(val || "").trim();
+  if (/^8\d{8,12}$/.test(s)) return "0" + s;
+  return s;
+}
+
+async function migrateImageSafe(
+  raw: string,
+  folder: "logo" | "members" | "transfers",
+  prefix: string
+): Promise<string> {
+  if (!raw || !raw.startsWith("data:image/")) return raw;
+  try {
+    return await uploadDataUrlIfNeeded(raw, folder, prefix);
+  } catch (err) {
+    console.warn(`⚠️ Fallback base64 untuk ${prefix}:`, err instanceof Error ? err.message : err);
+    return raw;
+  }
+}
+
 async function runImport() {
   const csvDir = path.join(process.cwd(), "data-csv");
   if (!fs.existsSync(csvDir)) {
@@ -102,7 +123,11 @@ async function runImport() {
     for (const r of rows) {
       const key = String(r[0] || "").trim();
       if (!key) continue;
-      const value = String(r[1] ?? "");
+      let value = String(r[1] ?? "");
+      if (key === "no_dana") value = normalizeIdPhone(value);
+      if (key === "logo_url" && value.startsWith("data:image/")) {
+        value = await migrateImageSafe(value, "logo", "team-logo");
+      }
       await db
         .insert(pengaturan)
         .values({ key, value })
@@ -159,16 +184,17 @@ async function runImport() {
       const nama = String(r[1] || "").trim();
       if (!id && !nama) continue;
       const finalId = id || `ANG-${10000 + count}`;
+      const fotoVal = await migrateImageSafe(String(r[8] || ""), "members", finalId);
       const record = {
         id: finalId,
         nama,
         kelas: String(r[2] || "SMP").trim(),
         jenisKelamin: String(r[3] || "Laki-laki").trim(),
-        noTelp: String(r[4] || "").trim(),
+        noTelp: normalizeIdPhone(r[4]),
         status: String(r[5] || "Aktif").trim(),
         username: String(r[6] || "").trim(),
         password: String(r[7] || "123456").trim(),
-        foto: String(r[8] || ""),
+        foto: fotoVal,
         tanggalDaftar: String(r[9] || "").trim(),
         updatedAt: new Date().toISOString(),
       };
@@ -253,6 +279,7 @@ async function runImport() {
       const id = String(r[0] || "").trim();
       if (!id && !r[2] && !r[3]) continue;
       const finalId = id || `TF-${100000 + count}`;
+      const buktiUrlVal = await migrateImageSafe(String(r[11] || ""), "transfers", finalId);
       const record = {
         id: finalId,
         tanggalUpload: String(r[1] || "").trim(),
@@ -265,7 +292,7 @@ async function runImport() {
         nominal: parseIntSafe(r[8], 50000),
         metode: String(r[9] || "BCA").trim(),
         catatan: String(r[10] || ""),
-        buktiUrl: String(r[11] || ""),
+        buktiUrl: buktiUrlVal,
         statusVerifikasi: String(r[12] || "Menunggu Konfirmasi").trim(),
       };
       await db
