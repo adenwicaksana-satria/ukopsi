@@ -30,6 +30,7 @@ import {
   verifyTransferProof,
 } from "@/actions/transfers";
 import LoginScreen from "@/components/auth/LoginScreen";
+import WelcomeScreen from "@/components/auth/WelcomeScreen";
 import AppModals, {
   type ConfirmModalConfig,
   type RegDraft,
@@ -138,6 +139,12 @@ export default function UkopsiApp({
   const serverRevRef = useRef<string>(initialBootstrap.serverRev || "");
 
   // Navigation state
+  const [unauthScreen, setUnauthScreen] = useState<"welcome" | "login">(
+    "welcome"
+  );
+  const [loginInitialTab, setLoginInitialTab] = useState<
+    "pelatih" | "anggota" | "register"
+  >("pelatih");
   const [activeView, setActiveView] = useState<string>(() =>
     initialBootstrap.sessionUser?.role === "anggota"
       ? "member-dashboard"
@@ -348,6 +355,8 @@ export default function UkopsiApp({
     await logoutAction();
     setShowLogoutModal(false);
     setCurrentUser(null);
+    setUnauthScreen("welcome");
+    setLoginInitialTab("pelatih");
     setActiveView("coach-dashboard");
     showToast("Anda berhasil keluar dari aplikasi.");
   };
@@ -1363,17 +1372,34 @@ export default function UkopsiApp({
   return (
     <>
       {!currentUser ? (
-        <LoginScreen
-          settings={settings}
-          onLoginSuccess={handleLoginSuccess}
-          onOpenForgot={() => setShowForgotModal(true)}
-          onPreviewRegister={(draft) => setRegDraft(draft)}
-          onShowPendingModal={(info) => setRegCreatedInfo(info)}
-          pendingBannerHtml={pendingBannerHtml}
-          onClearPendingBanner={() => setPendingBannerHtml("")}
-          showToast={showToast}
-          onToggleFullscreen={toggleFullscreen}
-        />
+        unauthScreen === "welcome" ? (
+          <WelcomeScreen
+            settings={settings}
+            onGoLogin={() => {
+              setLoginInitialTab("pelatih");
+              setUnauthScreen("login");
+            }}
+            onGoRegister={() => {
+              setLoginInitialTab("register");
+              setUnauthScreen("login");
+            }}
+          />
+        ) : (
+          <LoginScreen
+            key={loginInitialTab}
+            settings={settings}
+            initialTab={loginInitialTab}
+            onBackToWelcome={() => setUnauthScreen("welcome")}
+            onLoginSuccess={handleLoginSuccess}
+            onOpenForgot={() => setShowForgotModal(true)}
+            onPreviewRegister={(draft) => setRegDraft(draft)}
+            onShowPendingModal={(info) => setRegCreatedInfo(info)}
+            pendingBannerHtml={pendingBannerHtml}
+            onClearPendingBanner={() => setPendingBannerHtml("")}
+            showToast={showToast}
+            onToggleFullscreen={toggleFullscreen}
+          />
+        )
       ) : (
         <div id="app-shell">
           <div

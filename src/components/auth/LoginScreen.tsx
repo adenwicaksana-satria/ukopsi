@@ -7,6 +7,8 @@ import type { AppSettings, BootstrapPayload, SessionUser } from "@/lib/types";
 
 interface LoginScreenProps {
   settings: AppSettings;
+  initialTab?: "pelatih" | "anggota" | "register";
+  onBackToWelcome?: () => void;
   onLoginSuccess: (user: SessionUser, bootstrap: BootstrapPayload) => void;
   onOpenForgot: () => void;
   onPreviewRegister: (draft: {
@@ -30,6 +32,8 @@ interface LoginScreenProps {
 
 export default function LoginScreen({
   settings,
+  initialTab = "pelatih",
+  onBackToWelcome,
   onLoginSuccess,
   onOpenForgot,
   onPreviewRegister,
@@ -40,7 +44,7 @@ export default function LoginScreen({
   onToggleFullscreen,
 }: LoginScreenProps) {
   const [roleTab, setRoleTab] = useState<"pelatih" | "anggota" | "register">(
-    "pelatih"
+    initialTab
   );
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -202,7 +206,18 @@ export default function LoginScreen({
   return (
     <section id="login-screen">
       <div className={`login-card${shaking ? " shake" : ""}`}>
-        <div className="login-header">
+        <div className={`login-header${onBackToWelcome ? " has-back" : ""}`}>
+          {onBackToWelcome && (
+            <button
+              type="button"
+              id="auth-back-welcome-btn"
+              className="auth-back-btn"
+              onClick={onBackToWelcome}
+              aria-label="Kembali ke halaman awal"
+            >
+              <i className="ri-arrow-left-line" /> Kembali
+            </button>
+          )}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             id="login-logo-img"
